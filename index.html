@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Réseau Autoroutier Algérien — Carte interactive ADA</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+/* ============================================================
+   ===== Variables & base =====
+   ============================================================ */
+:root{
+  --bleu-1:#0F4C81; --bleu-2:#1978bd;
+  --encre:#102235; --gris:#5b6b7c; --fond:#eef2f6;
+  --ombre:0 10px 30px rgba(16,34,53,.14);
+  --radius:14px;
+  --c-service:#2E9E63; --c-partiel:#F37021; --c-travaux:#F99D49;
+  --c-etude:#DC82B5; --c-liaison:#97ADDA;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:var(--encre);background:var(--fond);overflow:hidden}
+#map{position:absolute;inset:64px 0 0 0;z-index:1;background:#dce8f2}
+
+/* ============================================================
+   ===== Bandeau d'en-tête =====
+   ============================================================ */
+header{
+  position:fixed;top:0;left:0;right:0;height:64px;z-index:1000;
+  background:linear-gradient(90deg,var(--bleu-1),var(--bleu-2));
+  color:#fff;display:flex;align-items:center;gap:16px;padding:0 18px;
+  box-shadow:0 4px 18px rgba(15,76,129,.35);
+}
+header .titres{min-width:0;flex:1}
+header h1{font-size:17px;font-weight:700;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header p{font-size:11px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stats{display:flex;gap:10px}
+.stat{background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.22);
+  border-radius:10px;padding:5px 12px;text-align:center;min-width:78px}
+.stat b{display:block;font-size:16px;line-height:1.1}
+.stat span{font-size:9.5px;text-transform:uppercase;letter-spacing:.6px;opacity:.85}
+#btnMenu{display:none;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);
+  color:#fff;font-size:20px;border-radius:9px;width:40px;height:40px;cursor:pointer}
+
+/* ============================================================
+   ===== Panneau latéral gauche (liste & filtres) =====
+   ============================================================ */
+#panneau{
+  position:absolute;top:78px;left:14px;bottom:14px;width:322px;z-index:900;
+  background:#fff;border-radius:var(--radius);box-shadow:var(--ombre);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+#panneau .bloc{padding:12px 14px;border-bottom:1px solid #edf1f5}
+#recherche{width:100%;padding:9px 12px;border:1.5px solid #d7dfe8;border-radius:10px;
+  font:inherit;font-size:13px;outline:none;transition:border-color .2s}
+#recherche:focus{border-color:var(--bleu-2)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips + .chips{margin-top:7px}
+.chip{border:1.5px solid #d7dfe8;background:#fff;border-radius:999px;padding:3px 10px;
+  font-size:11px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;color:var(--gris);
+  transition:all .15s;user-select:none}
+.chip .pt{width:9px;height:9px;border-radius:50%;background:var(--pc,#9aa8b6)}
+.chip.actif{background:var(--pc,#5b6b7c);border-color:var(--pc,#5b6b7c);color:#fff}
+.chip.actif .pt{background:#fff}
+.chip.type.actif{background:var(--bleu-1);border-color:var(--bleu-1)}
+.lbl{font-size:10px;text-transform:uppercase;letter-spacing:.8px;color:var(--gris);margin-bottom:6px;font-weight:600}
+#liste{flex:1;overflow-y:auto;padding:6px}
+.axe{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;cursor:pointer;transition:background .15s}
+.axe:hover{background:#f2f6fa}
+.axe.sel{background:#e8f1fa;outline:1.5px solid var(--bleu-2)}
+.axe .swatch{width:26px;height:0;border-top:5px solid var(--sc);border-radius:3px;flex:none}
+.axe .swatch.tirets{border-top-style:dashed}
+.axe .swatch.points{border-top-style:dotted}
+.axe .inf{min-width:0;flex:1}
+.axe .inf b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.axe .inf span{font-size:10.5px;color:var(--gris)}
+.axe .km{font-size:11px;font-weight:700;color:var(--bleu-1);flex:none}
+#compteurs{padding:9px 14px;background:#f7fafc;border-top:1px solid #edf1f5;
+  font-size:10.5px;color:var(--gris);display:flex;gap:12px;justify-content:space-between}
+#compteurs b{color:var(--encre)}
+#vide{padding:20px;text-align:center;color:var(--gris);font-size:12px;display:none}
+
+/* ============================================================
+   ===== Fiche technique (panneau droit) =====
+   ============================================================ */
+#fiche{
+  position:absolute;top:78px;right:14px;bottom:14px;width:min(92vw,372px);z-index:950;
+  background:#fff;border-radius:var(--radius);box-shadow:var(--ombre);
+  display:none;flex-direction:column;overflow:hidden;
+}
+#fiche.ouverte{display:flex}
+#ficheTete{padding:16px 16px 13px;color:#fff;position:relative}
+#ficheTete .badges{display:flex;gap:6px;margin-bottom:7px;flex-wrap:wrap}
+.badge{background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.35);
+  border-radius:999px;padding:2px 9px;font-size:10px;font-weight:600;letter-spacing:.3px}
+#ficheTete h2{font-size:16px;line-height:1.25;padding-right:26px}
+#ficheTete .code{font-size:11px;opacity:.9;margin-top:3px}
+#btnFermer{position:absolute;top:10px;right:10px;background:rgba(255,255,255,.2);
+  border:none;color:#fff;width:26px;height:26px;border-radius:8px;cursor:pointer;font-size:13px}
+#kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:12px 14px;border-bottom:1px solid #edf1f5}
+.kpi{background:#f5f8fb;border-radius:10px;padding:8px 6px;text-align:center}
+.kpi b{display:block;font-size:15px;color:var(--bleu-1)}
+.kpi span{font-size:9px;text-transform:uppercase;letter-spacing:.5px;color:var(--gris)}
+#ficheCorps{flex:1;overflow-y:auto;padding:12px 14px}
+.pastilles{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px}
+.pastille{background:#eaf1f8;color:var(--bleu-1);border-radius:999px;padding:3px 9px;font-size:10.5px;font-weight:600}
+.section h3{font-size:10.5px;text-transform:uppercase;letter-spacing:.8px;color:var(--bleu-1);
+  margin:13px 0 6px;padding-bottom:4px;border-bottom:1.5px solid #e5ecf3}
+.section:first-of-type h3{margin-top:0}
+.champ{display:flex;gap:10px;padding:4px 0;font-size:12px}
+.champ dt{width:118px;flex:none;color:var(--gris)}
+.champ dd{flex:1;min-width:0}
+.champ dd.nd{color:#a3aeb9;font-style:italic}
+#ficheActions{padding:10px 14px;border-top:1px solid #edf1f5;display:flex;gap:8px}
+#ficheActions button{flex:1;padding:9px;border-radius:10px;border:1.5px solid #d7dfe8;
+  background:#fff;font:inherit;font-size:12.5px;cursor:pointer;font-weight:600;color:var(--encre)}
+#btnImprimer{background:var(--bleu-1)!important;border-color:var(--bleu-1)!important;color:#fff!important}
+.avert{margin-top:10px;background:#fdf3e7;border:1px solid #f4ddc0;border-radius:10px;
+  padding:8px 10px;font-size:10.5px;color:#8a5a1e}
+
+/* ============================================================
+   ===== Légende fixe (bas droite) =====
+   ============================================================ */
+#legende{
+  position:absolute;right:14px;bottom:14px;z-index:800;background:#fff;
+  border-radius:var(--radius);box-shadow:var(--ombre);padding:11px 13px;max-width:212px;
+}
+#legende h4{font-size:10px;text-transform:uppercase;letter-spacing:.8px;color:var(--gris);margin-bottom:7px}
+.legLigne{display:flex;align-items:center;gap:8px;font-size:11px;padding:2.5px 0}
+.legTrait{width:30px;height:5px;border-radius:3px;flex:none}
+.legPoint{width:11px;height:11px;border-radius:50%;flex:none;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+#legende .sep{border-top:1px solid #edf1f5;margin:7px 0}
+#legNote{font-size:9px;color:#a3aeb9;margin-top:6px;line-height:1.35}
+
+/* ===== Marqueurs de villes ===== */
+.villeLbl{font-size:10.5px;font-weight:600;color:#27405c;white-space:nowrap;
+  text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 4px #fff,0 0 4px #fff;transform:translate(9px,-7px)}
+.villeLbl.majeure{font-size:11.5px;letter-spacing:.6px;color:#12283f}
+/* ===== Marqueurs AEO ===== */
+.eqIcone{width:15px;height:15px;border-radius:50%;border:2px solid #fff;
+  box-shadow:0 1px 4px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;
+  font-size:8px;color:#fff;font-weight:700}
+.leaflet-tooltip{border-radius:8px;box-shadow:0 4px 14px rgba(16,34,53,.2);font-family:inherit}
+
+/* ============================================================
+   ===== Pied de page & responsive =====
+   ============================================================ */
+#pied{position:absolute;left:50%;transform:translateX(-50%);bottom:4px;z-index:750;
+  font-size:9.5px;color:#5b6b7c;background:rgba(255,255,255,.85);padding:2px 10px;border-radius:999px;
+  white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:860px){
+  #btnMenu{display:block}
+  .stats{display:none}
+  #panneau{transform:translateX(-115%);transition:transform .25s ease-out;width:min(86vw,322px)}
+  #panneau.ouvert{transform:none}
+  #legende{max-width:170px;bottom:34px}
+  #pied{font-size:8.5px}
+}
+/* ===== Impression : uniquement la fiche ===== */
+@media print{
+  header,#panneau,#legende,#map,#pied,#ficheActions,#btnFermer{display:none!important}
+  body{overflow:visible;background:#fff}
+  #fiche{position:static;width:100%;box-shadow:none;border-radius:0;display:flex!important}
+  #ficheCorps{overflow:visible}
+}
+</style>
+</head>
+<body>
+
+<!-- ===== Bandeau d'en-tête ===== -->
+<header>
+  <button id="btnMenu" aria-label="Afficher la liste des axes">☰</button>
+  <div class="titres">
+    <h1>🛣️ Réseau Autoroutier Algérien</h1>
+    <p>Algérienne des Autoroutes (ADA) — Carte Autoroutière 2022 · Annuaire des projets 2024 · classeur v8</p>
+  </div>
+  <div class="stats">
+    <div class="stat"><b id="stProjets">–</b><span>Projets</span></div>
+    <div class="stat"><b id="stKm">–</b><span>km de linéaire</span></div>
+    <div class="stat"><b id="stService">–</b><span>En service</span></div>
+  </div>
+</header>
+
+<div id="map"></div>
+
+<!-- ===== Panneau latéral gauche ===== -->
+<aside id="panneau">
+  <div class="bloc">
+    <input id="recherche" type="search" placeholder="Rechercher un axe, une ville, une wilaya…" aria-label="Recherche">
+  </div>
+  <div class="bloc">
+    <div class="lbl">Statut</div>
+    <div class="chips" id="chipsStatut"></div>
+    <div class="lbl" style="margin-top:9px">Type</div>
+    <div class="chips" id="chipsType"></div>
+    <div class="lbl" style="margin-top:9px">Équipements AEO</div>
+    <div class="chips" id="chipsEquip"></div>
+  </div>
+  <div id="liste"></div>
+  <div id="vide">Aucun axe ne correspond aux filtres.</div>
+  <div id="compteurs">
+    <span>Routes <b id="cRoutes">0</b></span>
+    <span>Linéaire <b id="cKm">0</b> km</span>
+    <span>Équip. AEO <b id="cEquip">0</b></span>
+  </div>
+</aside>
+
+<!-- ===== Fiche technique ===== -->
+<section id="fiche" aria-live="polite">
+  <div id="ficheTete">
+    <button id="btnFermer" aria-label="Fermer la fiche">✕</button>
+    <div class="badges" id="ficheBadges"></div>
+    <h2 id="ficheTitre"></h2>
+    <div class="code" id="ficheCode"></div>
+  </div>
+  <div id="kpis"></div>
+  <div id="ficheCorps"></div>
+  <div id="ficheActions">
+    <button id="btnImprimer">🖨️ Imprimer la fiche</button>
+  </div>
+</section>
+
+<!-- ===== Légende ===== -->
+<div id="legende">
+  <h4>Légende — statuts</h4>
+  <div id="legStatuts"></div>
+  <div class="sep"></div>
+  <h4>Équipements AEO</h4>
+  <div id="legEquip"></div>
+  <div id="legNote">Positions des équipements interpolées (ordre relatif, pas de PK exact).</div>
+</div>
+
+<div id="pied">Tracés indicatifs — ne remplacent pas un levé géométrique officiel · © Contributeurs OpenStreetMap · Données : ADA</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function(){
+"use strict";
+
+/* ============================================================
+   ===== Données embarquées (issues du classeur ADA v8) =====
+   reseau_national.geojson (21 tracés) · equipements_aeo.geojson
+   (136 points interpolés) · feuille 6 (61 villes)
+   littoral.geojson est vide dans la v8 : aucune silhouette
+   côtière n'est dessinée (aucune coordonnée inventée).
+   ============================================================ */
+const DATA = {"routes": [{"code": "A1", "nom_projet": "Autoroute Nord-Sud Chiffa-Berrouaghia", "nom_complet": "Autoroute Nord-Sud, section Chiffa–Berrouaghia sur 53 km (partie de l'A1 Alger–Boughezoul)", "type": "Autoroute", "statut": "Mise en service", "longueur_km": 53, "ville_debut": "Chiffa (Blida)", "ville_fin": "Berrouaghia (Médéa)", "villes_localites_traversees": "Chiffa, gorges de la Chiffa, montagnes de Benchicao, Berrouaghia", "wilayas_traversees": "Blida (10 km), Médéa (43 km)", "nb_wilayas": 2, "nb_echangeurs": 10, "nb_viaducs": 32, "nb_ouvrages_art": 25, "nb_tunnels": 2, "nb_gares_peage": "Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "Projet stratégique, véritable défi d'ingénierie (topographie difficile, géologie complexe). Fait partie de l'autoroute A1 reliant Alger à Boughezoul (173 km).", "notes": "53 thèses de fin d'étude encadrées durant la réalisation.", "code_officiel_cellule": "A1 (section)", "latlngs": [[36.75, 3.06], [36.63, 3.0], [36.48, 2.83], [36.44, 2.75], [36.35, 2.71], [36.26, 2.75], [36.13, 2.91], [35.89, 2.75], [35.7, 2.84]], "pid": "A1", "etapes": ["ALGER", "Birtouta", "Blida", "Chiffa", "Médéa", "Berrouaghia", "Ksar Boukhari", "Boughzoul"]}, {"code": "A2", "nom_projet": "Autoroute Est-Ouest", "nom_complet": "Autoroute Est-Ouest (1 216 km) : A2 Alger–El Tarf (614 km) et A3 Blida–Tlemcen (511 km)", "type": "Autoroute", "statut": "Mise en service", "longueur_km": 1216, "ville_debut": "El Taref (frontière algéro-tunisienne)", "ville_fin": "Tlemcen (frontière algéro-marocaine)", "villes_localites_traversees": "Alger, Birtouta, Chiffa, Blida, Bordj Bou Arreridj, Chlef, El Tarf, Tlemcen (+ desserte de 19 wilayas)", "wilayas_traversees": "El Tarf, Annaba, Guelma, Skikda, Constantine, Mila, Sétif, Bordj Bou Arréridj, Bouira, Boumerdès, Alger, Blida, Aïn Defla, Chlef, Relizane, Mostaganem, Mascara, Sidi Bel Abbès, Tlemcen", "nb_wilayas": 19, "nb_echangeurs": 72, "nb_viaducs": 141, "nb_ouvrages_art": 873, "nb_tunnels": 6, "nb_gares_peage": "54 (47 sur échangeur + 07 en pleine voie)", "aires_service": 43, "aires_repos": 71, "description": "Axe principal 1 216 km + 504 km d'axes secondaires (linéaire global 1 720 km). Liaison El Taref–Tlemcen desservant les principaux pôles. 3 régions : frontière marocaine–Chlef Ouest (359 km), Chlef–BBA (441 km), BBA–frontière tunisienne (416 km).", "notes": "22 centres d'entretien. A2 = 614 km, A3 = 511 km selon décret 20-390.", "code_officiel_cellule": "A2 / A3", "latlngs": [[36.63, 3.0], [36.66, 3.2], [36.72, 3.41], [36.56, 3.59], [36.38, 3.9], [36.3, 4.32], [36.15, 4.6], [36.09, 4.76], [36.19, 5.41], [36.16, 5.69], [36.28, 6.15], [36.31, 6.61], [36.5, 7.05], [36.46, 7.43], [36.66, 7.9], [36.76, 8.31]], "pid": "AEO", "etapes": ["Birtouta", "Boudouaou", "Lakhdaria", "Bouira", "Ahnif", "Bordj Bou Arréridj", "Sétif", "El Eulma", "Constantine", "Guelma", "El Tarf"]}, {"code": "A3", "nom_projet": "Autoroute Est-Ouest", "nom_complet": "Autoroute Est-Ouest (1 216 km) : A2 Alger–El Tarf (614 km) et A3 Blida–Tlemcen (511 km)", "type": "Autoroute", "statut": "Mise en service", "longueur_km": 1216, "ville_debut": "El Taref (frontière algéro-tunisienne)", "ville_fin": "Tlemcen (frontière algéro-marocaine)", "villes_localites_traversees": "Alger, Birtouta, Chiffa, Blida, Bordj Bou Arreridj, Chlef, El Tarf, Tlemcen (+ desserte de 19 wilayas)", "wilayas_traversees": "El Tarf, Annaba, Guelma, Skikda, Constantine, Mila, Sétif, Bordj Bou Arréridj, Bouira, Boumerdès, Alger, Blida, Aïn Defla, Chlef, Relizane, Mostaganem, Mascara, Sidi Bel Abbès, Tlemcen", "nb_wilayas": 19, "nb_echangeurs": 72, "nb_viaducs": 141, "nb_ouvrages_art": 873, "nb_tunnels": 6, "nb_gares_peage": "54 (47 sur échangeur + 07 en pleine voie)", "aires_service": 43, "aires_repos": 71, "description": "Axe principal 1 216 km + 504 km d'axes secondaires (linéaire global 1 720 km). Liaison El Taref–Tlemcen desservant les principaux pôles. 3 régions : frontière marocaine–Chlef Ouest (359 km), Chlef–BBA (441 km), BBA–frontière tunisienne (416 km).", "notes": "22 centres d'entretien. A2 = 614 km, A3 = 511 km selon décret 20-390.", "code_officiel_cellule": "A2 / A3", "latlngs": [[36.44, 2.75], [36.47, 2.62], [36.26, 2.22], [36.26, 1.97], [36.16, 1.33], [35.95, 0.95], [35.74, 0.56], [35.6, 0.15], [35.53, -0.19], [35.55, -0.45], [35.3, -0.9], [34.92, -1.31], [34.87, -1.73]], "pid": "AEO", "etapes": ["Chiffa", "El Affroun", "Khemis Miliana", "Aïn Defla", "Chlef", "Relizane", "Sig", "Oued Tlélat", "Tlemcen", "Maghnia"]}, {"code": "AHP", "nom_projet": "Autoroute des Hauts Plateaux", "nom_complet": "Autoroute des Hauts Plateaux sur 1 030 km", "type": "Autoroute", "statut": "Etude achevée", "longueur_km": 1030, "ville_debut": "El Aricha (Tlemcen)", "ville_fin": "Bouchebka (Tébessa)", "villes_localites_traversees": "El Aricha, Naama, Tiaret, Tissemsilt, Biskra (zone), Bouchebka", "wilayas_traversees": "Tlemcen … Tébessa (lot Ouest 305 km, lot Centre 495 km, lot Est 220 km)", "nb_wilayas": "Non disponible", "nb_echangeurs": 46, "nb_viaducs": 11, "nb_ouvrages_art": 305, "nb_tunnels": "Non disponible", "nb_gares_peage": "Non disponible", "aires_service": "23 (service et repos)", "aires_repos": "23 (service et repos)", "description": "Inscrite dans le SNAT. Infrastructure moderne facilitant les échanges entre hauts plateaux et frange Nord via les pénétrantes Nord-Sud.", "notes": "3 lots : Ouest ≈305 km, Centre ≈495 km, Est ≈220 km.", "code_officiel_cellule": "Non disponible", "latlngs": [[34.22, -1.07], [34.62, -0.45], [34.84, 0.15], [35.02, 0.85], [35.18, 1.49], [35.45, 2.15], [35.7, 2.84], [35.67, 3.88], [35.7, 4.54], [35.62, 4.86], [35.58, 5.5], [35.56, 6.17], [35.43, 7.14], [35.4, 8.12]], "pid": "AHP", "etapes": ["El Aricha", "Saïda", "Sougueur", "Boughzoul", "Aïn El Hadjel", "M'Sila", "Magra", "Batna", "Khenchela", "Tébessa"]}, {"code": "A62", "nom_projet": "Pénétrante du port d'Oran", "nom_complet": "Pénétrante autoroutière reliant le port d'Oran à l'Autoroute Est-Ouest sur 26 km", "type": "Pénétrante (port)", "statut": "En service partiel", "longueur_km": 26, "ville_debut": "Port d'Oran", "ville_fin": "Bretelle autoroutière d'Oran (via 1ère rocade sud et RN4)", "villes_localites_traversees": "Oran, carrefour Canastel", "wilayas_traversees": "Oran", "nb_wilayas": 1, "nb_echangeurs": 2, "nb_viaducs": 1, "nb_ouvrages_art": "Non disponible", "nb_tunnels": 1, "nb_gares_peage": "Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "3 tranches : T1 port d'Oran–Canastel 8,4 km (en service) ; T2 mise à niveau 1ère rocade sud 10 km ; T3 mise à niveau RN4 8 km. Digue maritime 01 U de 1 778 ml.", "notes": "non disponible", "code_officiel_cellule": "Non disponible", "latlngs": [[35.7, -0.64], [35.55, -0.45], [35.45, 0.0], [35.4, 0.14]], "pid": "A62", "etapes": ["Oran", "Oued Tlélat", "Mascara"]}, {"code": "A20", "nom_projet": "Pénétrante du port de Bejaia", "nom_complet": "Pénétrante autoroutière reliant le port de Bejaia à l'Autoroute Est-Ouest sur 100 km", "type": "Pénétrante (port)", "statut": "En service partiel", "longueur_km": 100, "ville_debut": "Port de Bejaia", "ville_fin": "Échangeur d'Ahnif (AEO, Bouira)", "villes_localites_traversees": "Bejaia, El Kseur, Amizour, Sidi Aich, Sedouk (Seddouk), Ighzer Amokran, Akbou, Mchedellah", "wilayas_traversees": "Bouira, Béjaïa", "nb_wilayas": 2, "nb_echangeurs": 8, "nb_viaducs": 33, "nb_ouvrages_art": 35, "nb_tunnels": 1, "nb_gares_peage": "péage : Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "Donne un nouveau souffle au port de Bejaia et désengorge la RN 26. 84 km mis en service, 16 km en travaux.", "notes": "52 km classés autoroute A20 (AEO–Seddouk).", "code_officiel_cellule": "A20 (52 km)", "latlngs": [[36.75, 5.08], [36.46, 4.53], [36.3, 4.32]], "pid": "A20", "etapes": ["Béjaïa", "Akbou", "Ahnif"]}, {"code": "PORT_PORT_DE_CHERCHELL", "nom_projet": "Pénétrante du port de Cherchell", "nom_complet": "Pénétrante autoroutière reliant le port de Cherchell (Port Centre Hamdania) à l'Autoroute Est-Ouest sur 37 km", "type": "Pénétrante (port)", "statut": "Etude achevée", "longueur_km": 37, "ville_debut": "Port Centre de Hamdania (Cherchell)", "ville_fin": "El Affroun (AEO)", "villes_localites_traversees": "Hamdania (Cherchell), El Affroun", "wilayas_traversees": "Tipaza (32 km), Blida (5 km)", "nb_wilayas": 2, "nb_echangeurs": 4, "nb_viaducs": 1, "nb_ouvrages_art": 29, "nb_tunnels": "Non disponible", "nb_gares_peage": "03 gares de péage", "aires_service": "01 couple", "aires_repos": "Non disponible", "description": "Autoroute à péage 2x3 voies avec zones logistiques (2 000 ha) le long de l'itinéraire. Route de la soie 2.", "notes": "non disponible", "code_officiel_cellule": "Non disponible", "latlngs": [[36.61, 2.19], [36.52, 2.4], [36.47, 2.62]], "pid": "PORT_PORT_DE_CHERCHELL", "etapes": ["Cherchell", "El Affroun"]}, {"code": "PORT_PORT_DE_DJENDJEN", "nom_projet": "Pénétrante du port de Djendjen", "nom_complet": "Pénétrante autoroutière reliant le port de Djen Djen à l'Autoroute Est-Ouest sur 110 km", "type": "Pénétrante (port)", "statut": "En travaux", "longueur_km": 110, "ville_debut": "Port de Djen Djen (Jijel)", "ville_fin": "Échangeur d'El Eulma (AEO)", "villes_localites_traversees": "Taher, Texenna, Djmila, Ain Sebt, Beni Aziz, Beni Fouda, El Eulma", "wilayas_traversees": "Jijel, Sétif (zone)", "nb_wilayas": 2, "nb_echangeurs": 10, "nb_viaducs": 56, "nb_ouvrages_art": 41, "nb_tunnels": 1, "nb_gares_peage": "Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "Doit soulager les ports de l'Est (Bejaia, Skikda, Annaba) et le port d'Alger (40 % des marchandises pour l'Est). Site industriel de Bellara. Plaque tournante Europe–Afrique.", "notes": "non disponible", "code_officiel_cellule": "Non disponible", "latlngs": [[36.81, 5.92], [36.5, 5.85], [36.16, 5.69]], "pid": "PORT_PORT_DE_DJENDJEN", "etapes": ["Port Djendjen", "El Eulma"]}, {"code": "PORT_PORT_DE_GHAZAOUET", "nom_projet": "Pénétrante du port de Ghazaouet", "nom_complet": "Pénétrante autoroutière reliant le port de Ghazaouet à l'Autoroute Est-Ouest sur 41 km", "type": "Pénétrante (port)", "statut": "En travaux", "longueur_km": 41, "ville_debut": "Port de Ghazaouet", "ville_fin": "Autoroute Est-Ouest (nord de Tlemcen)", "villes_localites_traversees": "Ghazaouet, RN 99, RN 98", "wilayas_traversees": "Tlemcen (partie nord)", "nb_wilayas": 1, "nb_echangeurs": "Non disponible", "nb_viaducs": 7, "nb_ouvrages_art": 27, "nb_tunnels": "Non disponible", "nb_gares_peage": "Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "1ère tranche 21,6 km : phase 1 (port–RN99) travaux achevés ; phase 2 (10 km + échangeur RN98) en travaux. 2ème tranche : étude achevée.", "notes": "Consistance = 1ère tranche.", "code_officiel_cellule": "Non disponible", "latlngs": [[35.1, -1.86], [34.98, -1.62], [34.87, -1.73]], "pid": "PORT_PORT_DE_GHAZAOUET", "etapes": ["Ghazaouet", "Maghnia"]}, {"code": "A60", "nom_projet": "Pénétrante du port de Mostaganem", "nom_complet": "Pénétrante autoroutière reliant le port de Mostaganem à l'Autoroute Est-Ouest sur 60 km", "type": "Pénétrante (port)", "statut": "Mise en service", "longueur_km": 60, "ville_debut": "Ville / port de Mostaganem", "ville_fin": "Sortie n°56 – El Hamadna (AEO)", "villes_localites_traversees": "Mostaganem, Oued El Kheir, El Hamadna (plateau de Mostaganem)", "wilayas_traversees": "Mostaganem, Relizane", "nb_wilayas": 2, "nb_echangeurs": 2, "nb_viaducs": 1, "nb_ouvrages_art": 33, "nb_tunnels": "Non disponible", "nb_gares_peage": "Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "Scindée en deux lots ; traverse le plateau de Mostaganem.", "notes": "Tronçon Mostaganem–Oued El Kheir (31 km) classé autoroute A60.", "code_officiel_cellule": "A60 (31 km)", "latlngs": [[35.94, 0.09], [35.8, 0.25], [35.7, 0.35]], "pid": "A60", "etapes": ["Mostaganem"]}, {"code": "PORT_PORT_DE_SKIKDA", "nom_projet": "Pénétrante du port de Skikda", "nom_complet": "Pénétrante autoroutière reliant le port de Skikda à l'Autoroute Est-Ouest sur 31 km", "type": "Pénétrante (port)", "statut": "En travaux", "longueur_km": 31, "ville_debut": "Port / complexe industriel de Skikda", "ville_fin": "Échangeur d'El Harrouch (AEO)", "villes_localites_traversees": "Skikda, vallée Saf-Saf, El Harrouch", "wilayas_traversees": "Skikda, Constantine (zone)", "nb_wilayas": 2, "nb_echangeurs": 5, "nb_viaducs": 3, "nb_ouvrages_art": 35, "nb_tunnels": "Non disponible", "nb_gares_peage": "Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "Tracé localisé dans la vallée Saf-Saf entre Constantine et Skikda ; relie le port et le complexe industriel de Skikda à l'AEO.", "notes": "non disponible", "code_officiel_cellule": "Non disponible", "latlngs": [[36.87, 6.91], [36.68, 6.97], [36.52, 7.02]], "pid": "PORT_PORT_DE_SKIKDA", "etapes": ["Skikda"]}, {"code": "PORT_PORT_DE_TENES", "nom_projet": "Pénétrante du port de Ténès", "nom_complet": "Pénétrante autoroutière reliant le port de Ténès à l'Autoroute Est-Ouest sur 54 km", "type": "Pénétrante (port)", "statut": "En travaux", "longueur_km": 54, "ville_debut": "Port de Ténès / Bouzghaia (1ère tranche)", "ville_fin": "Oued Sly (AEO, Chlef)", "villes_localites_traversees": "Bouzghaia, Oued Sly", "wilayas_traversees": "Chlef", "nb_wilayas": 1, "nb_echangeurs": 4, "nb_viaducs": 14, "nb_ouvrages_art": 11, "nb_tunnels": "Non disponible", "nb_gares_peage": "Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "Programmée en 2 tranches. 1ère tranche 25 km (section N°03 « Bouzghaia–Oued Sly », PK 23+000 à PK 48+000).", "notes": "Consistance = 1ère tranche (25 km).", "code_officiel_cellule": "Non disponible", "latlngs": [[36.52, 1.3], [36.16, 1.33]], "pid": "PORT_PORT_DE_TENES", "etapes": ["Ténès", "Chlef"]}, {"code": "R2", "nom_projet": "Deuxième Rocade Sud d'Alger", "nom_complet": "Deuxième rocade sud d'Alger (67 km) + voie express de Sidi Abdellah (5,4 km)", "type": "Rocade", "statut": "Mise en service", "longueur_km": 67, "ville_debut": "Zeralda (ouest d'Alger)", "ville_fin": "Boudouaou (est)", "villes_localites_traversees": "Zeralda, Staoueli, Sidi Abdellah, Birtouta, Khemis El Khechna, Boudouaou", "wilayas_traversees": "Alger, Boumerdès (zone)", "nb_wilayas": 2, "nb_echangeurs": 15, "nb_viaducs": 10, "nb_ouvrages_art": 62, "nb_tunnels": "Non disponible", "nb_gares_peage": "Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "Redistribution du trafic autour de la capitale. Voie express Sidi Abdellah : 5,4 km + 2,5 km bretelles, 3 viaducs, 5 OA, 1 échangeur, trémie 180 ml, enrobés 110 000 t, terrassements 1,26 M m3 (en service 2024).", "notes": "Pénétrante de Zéralda = A100 (20 km) ; pénétrante de Boudouaou = A102 (13 km).", "code_officiel_cellule": "A100 / A102 (pénétrantes)", "latlngs": [[36.7, 2.84], [36.66, 2.93], [36.63, 3.0], [36.63, 3.18], [36.66, 3.33], [36.72, 3.41]], "pid": "R2", "etapes": ["Zéralda", "Birtouta", "Boudouaou"]}, {"code": "R3", "nom_projet": "Troisième Rocade d'Alger", "nom_complet": "Troisième rocade d'Alger sur 159 km", "type": "Rocade", "statut": "Etude achevée", "longueur_km": 159, "ville_debut": "Tipaza (zone)", "ville_fin": "Tizi-Ouzou (zone)", "villes_localites_traversees": "Proximité des villes du piedmont tellien", "wilayas_traversees": "Tipaza, Alger, Blida, Boumerdès, Tizi-Ouzou", "nb_wilayas": 5, "nb_echangeurs": 23, "nb_viaducs": 12, "nb_ouvrages_art": 96, "nb_tunnels": "Non disponible", "nb_gares_peage": "Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "Objectif : soulager la région algéroise du transit empruntant la 1ère et la 2ème rocade. Localisée au sud de la 2ème rocade et de l'AEO.", "notes": "non disponible", "code_officiel_cellule": "Non disponible", "latlngs": [[36.59, 2.44], [36.5, 2.55], [36.43, 2.75], [36.48, 2.83], [36.47, 3.15], [36.57, 3.45], [36.76, 3.48], [36.68, 3.8], [36.71, 4.05]], "pid": "R3", "etapes": ["Tipaza", "Blida", "Boumerdès", "Tizi Ouzou"]}, {"code": "R4", "nom_projet": "Quatrième Rocade d'Alger", "nom_complet": "Quatrième rocade d'Alger sur environ 262 km", "type": "Rocade", "statut": "En service partiel", "longueur_km": 262, "ville_debut": "Aïn Soltane / Khemis Miliana (Aïn Defla, AEO)", "ville_fin": "Bordj Bou Arreridj (autoroute)", "villes_localites_traversees": "Khemis Miliana, Djendel, Berrouaguia (sud), Sour El Gouzlane, Sidi Aissa, Dirah, Bordj Bou Arreridj", "wilayas_traversees": "Aïn Defla, Médéa, Bouira, M'Sila, Bordj Bou Arreridj", "nb_wilayas": 5, "nb_echangeurs": 14, "nb_viaducs": 39, "nb_ouvrages_art": 181, "nb_tunnels": "Non disponible", "nb_gares_peage": "11 (lots 2 et 3)", "aires_service": "04 couples (lots 2-3)", "aires_repos": "04 couples (lots 2-3)", "description": "Lot 1 : RN18 (Aïn Defla)–RN1 (Médéa) 67 km, en travaux dont 17 km en service. Lot 2 : RN1–RN8 (M'Sila) 85 km, études achevées. Lot 3 : RN8 (Dirah)–BBA 110 km, études achevées. Lots 2+3 : 193 km, 11 viaducs, 137 OA, 9 échangeurs, 5 centres d'entretien.", "notes": "non disponible", "code_officiel_cellule": "Non disponible", "latlngs": [[36.26, 2.22], [36.18, 2.55], [36.26, 2.75], [36.13, 2.91], [36.22, 3.3], [36.29, 3.72], [36.15, 4.2], [36.09, 4.76]], "pid": "R4", "etapes": ["Khemis Miliana", "Médéa", "Berrouaghia", "Bir Ghbalou", "Bordj Bou Arréridj"]}, {"code": "VILLES_BATNA", "nom_projet": "Pénétrante de Batna", "nom_complet": "Pénétrante autoroutière reliant la ville de Batna à l'Autoroute Est-Ouest sur 62 km", "type": "Pénétrante (ville)", "statut": "En travaux", "longueur_km": 62, "ville_debut": "Échangeur RN3/RN75 (Batna)", "ville_fin": "Échangeur Chelghoum El Aid (AEO)", "villes_localites_traversees": "Batna, Bir Echouhada, Chelghoum El Aid", "wilayas_traversees": "Batna, Mila (zone Chelghoum El Aid)", "nb_wilayas": 2, "nb_echangeurs": 4, "nb_viaducs": 3, "nb_ouvrages_art": 26, "nb_tunnels": "Non disponible", "nb_gares_peage": "Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "Lot 1 : Batna–Bir Echouhada 20 km (en cours) ; Lot 2 : Bir Echouhada–Chelghoum El Aid 42 km.", "notes": "non disponible", "code_officiel_cellule": "Non disponible", "latlngs": [[35.56, 6.17], [35.92, 6.16], [36.27, 6.15]], "pid": "VILLES_BATNA", "etapes": ["Batna"]}, {"code": "VILLES_BOUGHZOUL", "nom_projet": "VILLES — Boughzoul → Djelfa", "nom_complet": "VILLES — Boughzoul → Djelfa", "type": "non disponible", "statut": "non disponible", "longueur_km": "non disponible", "ville_debut": "non disponible", "ville_fin": "non disponible", "villes_localites_traversees": "non disponible", "wilayas_traversees": "non disponible", "nb_wilayas": "non disponible", "nb_echangeurs": "non disponible", "nb_viaducs": "non disponible", "nb_ouvrages_art": "non disponible", "nb_tunnels": "non disponible", "nb_gares_peage": "non disponible", "aires_service": "non disponible", "aires_repos": "non disponible", "description": "non disponible", "notes": "non disponible", "code_officiel_cellule": "non disponible", "latlngs": [[35.7, 2.84], [35.2, 3.05], [34.67, 3.25]], "pid": "VILLES_BOUGHZOUL", "etapes": ["Boughzoul", "Djelfa"]}, {"code": "VILLES_GUELMA", "nom_projet": "Pénétrante de Guelma", "nom_complet": "Pénétrante autoroutière reliant la ville de Guelma à l'Autoroute Est-Ouest sur 36 km", "type": "Pénétrante (ville)", "statut": "En travaux", "longueur_km": 36, "ville_debut": "Nord de la ville de Guelma", "ville_fin": "Future pénétrante du port d'Annaba (Aïn Berda) via échangeur", "villes_localites_traversees": "Guelma, Aïn Berda", "wilayas_traversees": "Guelma (25,3 km), Annaba (10,7 km)", "nb_wilayas": 2, "nb_echangeurs": 6, "nb_viaducs": 3, "nb_ouvrages_art": 17, "nb_tunnels": "Non disponible", "nb_gares_peage": "Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "Épanouissement économique et social de la région Est.", "notes": "non disponible", "code_officiel_cellule": "Non disponible", "latlngs": [[36.46, 7.43], [36.56, 7.45]], "pid": "VILLES_GUELMA", "etapes": ["Guelma"]}, {"code": "VILLES_MASCARA", "nom_projet": "Pénétrante de Mascara (Sig)", "nom_complet": "Pénétrante autoroutière reliant la ville de Mascara à l'Autoroute Est-Ouest (Sig) sur 43 km", "type": "Pénétrante (ville)", "statut": "En travaux", "longueur_km": 43, "ville_debut": "Échangeur RN97 – Ras Aïn Amirouche", "ville_fin": "Échangeur RN17 (région de Tizi)", "villes_localites_traversees": "Ras Aïn Amirouche, Sig, El Hassine, Tizi", "wilayas_traversees": "Mascara", "nb_wilayas": 1, "nb_echangeurs": 3, "nb_viaducs": 9, "nb_ouvrages_art": 21, "nb_tunnels": "Non disponible", "nb_gares_peage": "Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "Lot 1 : 25 km (RN97–RN17 El Hassine) ; Lot 2 : 18 km (El Hassine–RN17 Tizi).", "notes": "non disponible", "code_officiel_cellule": "Non disponible", "latlngs": [[35.4, 0.14], [35.53, -0.19]], "pid": "VILLES_MASCARA", "etapes": ["Mascara", "Sig"]}, {"code": "VILLES_RN127_TISSEMSILT", "nom_projet": "Dédoublement RN127 (Tissemsilt) – Autoroute Nord-Sud", "nom_complet": "Réalisation du dédoublement de la RN127 (ex CW19 – axe RN14, commune de Laayoune, wilaya de Tissemsilt) et l'Autoroute Nord-Sud avec construction d'un échangeur à Ksar Boukhari (Médéa) sur 73 km", "type": "Liaison", "statut": "En travaux", "longueur_km": 73, "ville_debut": "PK 77 de la RN14 (Laayoune, Tissemsilt)", "ville_fin": "Autoroute Nord-Sud (échangeur Ksar Boukhari, Médéa)", "villes_localites_traversees": "Mghila, Ain El Baida, El Kattar, Aziz, Boukmouri, Oum Djalil, Mechtasoufine, Maymia, Ksar Boukhari", "wilayas_traversees": "Tissemsilt, Médéa", "nb_wilayas": 2, "nb_echangeurs": "01 (Ksar Boukhari)", "nb_viaducs": 1, "nb_ouvrages_art": 5, "nb_tunnels": "Non disponible", "nb_gares_peage": "Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "Lot route = 69,4 km. 1er lot : Mghila, Ain El Baida, El Kattar ; 2e lot : Aziz, Boukmouri, Oum Djalil, Mechtasoufine, Maymia.", "notes": "non disponible", "code_officiel_cellule": "Non disponible", "latlngs": [[35.61, 1.81], [35.78, 2.3], [35.89, 2.75]], "pid": "VILLES_RN127_TISSEMSILT", "etapes": ["Tissemsilt", "Ksar Boukhari"]}, {"code": "VILLES_TIZI_OUZOU", "nom_projet": "Pénétrante de Tizi Ouzou", "nom_complet": "Pénétrante autoroutière reliant la ville de Tizi Ouzou à l'Autoroute Est-Ouest sur 48 km", "type": "Pénétrante (ville)", "statut": "En travaux", "longueur_km": 48, "ville_debut": "Échangeur de Djebbahia (Bouira, AEO)", "ville_fin": "Évitement sud de Tizi-Ouzou", "villes_localites_traversees": "Djebahia, Draa El Mizan, Ait Yahia Moussa, Draa Ben Khedda, Tizi Ouzou", "wilayas_traversees": "Bouira (12 km), Tizi-Ouzou (36 km)", "nb_wilayas": 2, "nb_echangeurs": 7, "nb_viaducs": 21, "nb_ouvrages_art": 37, "nb_tunnels": 2, "nb_gares_peage": "Non disponible", "aires_service": "Non disponible", "aires_repos": "Non disponible", "description": "2 sections : Djebahia–Draa El Mizan (12 km) et Draa El Mizan–évitement sud de Tizi-Ouzou (36 km).", "notes": "non disponible", "code_officiel_cellule": "Non disponible", "latlngs": [[36.71, 4.05], [36.62, 3.85], [36.56, 3.59]], "pid": "VILLES_TIZI_OUZOU", "etapes": ["Tizi Ouzou", "Lakhdaria"]}], "equip": [{"lat": 34.87, "lon": -1.73, "ordre": 1, "t": "Frontière", "d": "FRONTIÈRE MAROCAINE", "ea": "non disponible", "dl": "non disponible"}, {"lat": 34.8796, "lon": -1.6492, "ordre": 2, "t": "Gare en barrière", "d": "Gare en barrière de Maghnia", "ea": "non disponible", "dl": "non disponible"}, {"lat": 34.8892, "lon": -1.5684, "ordre": 3, "t": "Échangeur", "d": "Échangeur de la RN 7A", "ea": "CEE", "dl": "District de la RN 7A : 24,908 km"}, {"lat": 34.8989, "lon": -1.4877, "ordre": 4, "t": "Aire de service", "d": "Aire de service M'cirda", "ea": "non disponible", "dl": "non disponible"}, {"lat": 34.9085, "lon": -1.4069, "ordre": 5, "t": "Échangeur", "d": "Échangeur Hammam-Boughrara", "ea": "non disponible", "dl": "non disponible"}, {"lat": 34.9181, "lon": -1.3261, "ordre": 6, "t": "Aire de repos", "d": "Aire de repos Monts de Traras", "ea": "non disponible", "dl": "non disponible"}, {"lat": 34.9602, "lon": -1.2666, "ordre": 7, "t": "Aire de repos", "d": "Aire de repos Lala Setti", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.0104, "lon": -1.2125, "ordre": 8, "t": "Échangeur", "d": "Échangeur de Tlemcen Nord", "ea": "CEE", "dl": "District de Tlemcen : 56,365 km"}, {"lat": 35.0606, "lon": -1.1583, "ordre": 9, "t": "Échangeur", "d": "Échangeur RN2", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.1108, "lon": -1.1042, "ordre": 10, "t": "Aire de service", "d": "Aire de service Les Zianides", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.161, "lon": -1.05, "ordre": 11, "t": "Aire de repos", "d": "Aire de repos El Mechouar", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.2112, "lon": -0.9958, "ordre": 12, "t": "Aire de repos", "d": "Aire de repos Hassi Zehana", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.2614, "lon": -0.9417, "ordre": 13, "t": "Échangeur", "d": "Échangeur de Sidi Ali Boussidi", "ea": "CEE", "dl": "District de Sidi Ali Boussidi : 50,044 km"}, {"lat": 35.3087, "lon": -0.8844, "ordre": 14, "t": "Aire de service", "d": "Aire de service Sidi Yakoub", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.3464, "lon": -0.8165, "ordre": 15, "t": "Échangeur", "d": "Échangeur de Sidi Bel Abbès", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.3841, "lon": -0.7486, "ordre": 16, "t": "Aire de repos", "d": "Aire de repos Sidi M'Hamed Ben Ali", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.4218, "lon": -0.6807, "ordre": 17, "t": "Échangeur", "d": "Échangeur Ain El Berd", "ea": "CEE", "dl": "District d'Ain El Berd : ≈57,14 km"}, {"lat": 35.4595, "lon": -0.6128, "ordre": 18, "t": "Aire de service", "d": "Aire de service Tessala", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.4973, "lon": -0.5449, "ordre": 19, "t": "Gare en barrière", "d": "Gare en barrière et diffuseur Nord de la bretelle d'Oran", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.535, "lon": -0.4771, "ordre": 20, "t": "Aire de repos", "d": "Aire de repos Djamaa El Kébir", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.5462, "lon": -0.4007, "ordre": 21, "t": "Échangeur", "d": "Échangeur de Sig", "ea": "CEE + DREX Ouest", "dl": "District de Sig : ≈40,62 km"}, {"lat": 35.5399, "lon": -0.3188, "ordre": 22, "t": "Aire de repos", "d": "Aire de repos Dardara", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.5336, "lon": -0.2369, "ordre": 23, "t": "Aire de service", "d": "Aire de service Bab Ali", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.537, "lon": -0.1559, "ordre": 24, "t": "Échangeur", "d": "Échangeur de Mohammadia", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.5534, "lon": -0.0761, "ordre": 25, "t": "Aire de repos", "d": "Aire de repos Bouhanifia", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.5699, "lon": 0.0037, "ordre": 26, "t": "Échangeur", "d": "Échangeur de Yellel", "ea": "CEE", "dl": "non disponible"}, {"lat": 35.5863, "lon": 0.0835, "ordre": 27, "t": "Aire de service", "d": "Aire de service El Matmar", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.6043, "lon": 0.1626, "ordre": 28, "t": "Échangeur", "d": "Échangeur CW13 – Relizane", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.6303, "lon": 0.2386, "ordre": 29, "t": "Aire de repos", "d": "Aire de repos Les Salines", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.6562, "lon": 0.3146, "ordre": 30, "t": "Échangeur", "d": "Échangeur de Douar Djerrara (H'madna)", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.6821, "lon": 0.3905, "ordre": 31, "t": "Échangeur", "d": "Échangeur de Oued Rhiou", "ea": "CEE", "dl": "non disponible"}, {"lat": 35.7081, "lon": 0.4665, "ordre": 32, "t": "Aire de repos", "d": "Aire de repos Mazouna", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.734, "lon": 0.5425, "ordre": 33, "t": "Aire de repos", "d": "Aire de repos El Kaléa", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.7685, "lon": 0.6129, "ordre": 34, "t": "Échangeur", "d": "Échangeur de Boukadir", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.8056, "lon": 0.6817, "ordre": 35, "t": "Aire de service", "d": "Aire de service Dahra", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.8426, "lon": 0.7505, "ordre": 36, "t": "Échangeur", "d": "Échangeur de Chlef Ouest", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.8796, "lon": 0.8193, "ordre": 37, "t": "Aire de repos", "d": "Aire de repos Ouarsenis", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.9167, "lon": 0.8881, "ordre": 38, "t": "Échangeur", "d": "Échangeur de Chlef Est", "ea": "CEE", "dl": "non disponible"}, {"lat": 35.9538, "lon": 0.9569, "ordre": 39, "t": "Aire de repos", "d": "Aire de repos Ténès", "ea": "non disponible", "dl": "non disponible"}, {"lat": 35.9916, "lon": 1.0253, "ordre": 40, "t": "Échangeur", "d": "Échangeur de Oued Fodda", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.0294, "lon": 1.0936, "ordre": 41, "t": "Échangeur", "d": "Échangeur El Attaf", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.0672, "lon": 1.162, "ordre": 42, "t": "Aire de service", "d": "Aire de service Tiberkanine", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1049, "lon": 1.2304, "ordre": 43, "t": "Aire de repos", "d": "Aire de repos Hammam Righa", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1427, "lon": 1.2987, "ordre": 44, "t": "Échangeur", "d": "Échangeur de Bourached", "ea": "CEE", "dl": "non disponible"}, {"lat": 36.1669, "lon": 1.3742, "ordre": 45, "t": "Aire de service", "d": "Aire de service Doui", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1796, "lon": 1.4557, "ordre": 46, "t": "Échangeur", "d": "Échangeur de Djendel + Gare", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1924, "lon": 1.5371, "ordre": 47, "t": "Échangeur", "d": "Échangeur de Khemis Miliana", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.2051, "lon": 1.6186, "ordre": 48, "t": "Aire de repos", "d": "Aire de repos El Fedj", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.2178, "lon": 1.7001, "ordre": 49, "t": "Aire de repos", "d": "Aire de repos Ain N'Sour", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.2306, "lon": 1.7815, "ordre": 50, "t": "Échangeur", "d": "Échangeur de Bou Medfaa", "ea": "CEE", "dl": "non disponible"}, {"lat": 36.2433, "lon": 1.863, "ordre": 51, "t": "Aire de repos", "d": "Aire de repos Ghrib", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.256, "lon": 1.9445, "ordre": 52, "t": "Échangeur", "d": "Échangeur El Affroun", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.26, "lon": 2.027, "ordre": 53, "t": "Aire de service", "d": "Aire de service Tamezguida", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.26, "lon": 2.11, "ordre": 54, "t": "Gare en barrière", "d": "Gare en barrière de Mouzaia", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.26, "lon": 2.1931, "ordre": 55, "t": "Échangeur", "d": "Échangeur de Chiffa Sud", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.2847, "lon": 2.267, "ordre": 56, "t": "Aire de repos", "d": "Aire de repos Les Roses", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.3213, "lon": 2.3367, "ordre": 57, "t": "Échangeur", "d": "Échangeur Hôpital Frantz Fanon", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.3578, "lon": 2.4063, "ordre": 58, "t": "Échangeur", "d": "Échangeur de Blida", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.3944, "lon": 2.476, "ordre": 59, "t": "Échangeur", "d": "Échangeur de Beni Tamou", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.431, "lon": 2.5456, "ordre": 60, "t": "Échangeur", "d": "Échangeur de Beni Mered", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.4675, "lon": 2.6153, "ordre": 61, "t": "Échangeur", "d": "Échangeur de Boufarik Ouest", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.4528, "lon": 2.6946, "ordre": 62, "t": "Échangeur", "d": "Échangeur de Boufarik Nord", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.4541, "lon": 2.7686, "ordre": 63, "t": "Échangeur", "d": "Échangeur de Tessala El Merdja", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.5002, "lon": 2.8291, "ordre": 64, "t": "Aire de repos", "d": "Aire de repos El Bahdja", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.5462, "lon": 2.8897, "ordre": 65, "t": "Échangeur", "d": "Échangeur de Birtouta Sud", "ea": "CEE", "dl": "non disponible"}, {"lat": 36.5922, "lon": 2.9502, "ordre": 66, "t": "Échangeur", "d": "Échangeur AEO / RN1", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.6322, "lon": 3.0146, "ordre": 67, "t": "Échangeur", "d": "Échangeur de Baraki", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.6445, "lon": 3.0966, "ordre": 68, "t": "Échangeur", "d": "Échangeur des Eucalyptus Nord", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.6568, "lon": 3.1786, "ordre": 69, "t": "Aire de service", "d": "Aire de service Sidi El Kebir", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.6766, "lon": 3.2581, "ordre": 70, "t": "Échangeur", "d": "Échangeur de Meftah", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.6991, "lon": 3.3368, "ordre": 71, "t": "Échangeur", "d": "Échangeur CW16", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.7166, "lon": 3.4139, "ordre": 72, "t": "Bifurcation", "d": "Bifurcation AEO / Alger", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.6669, "lon": 3.4698, "ordre": 73, "t": "Bifurcation", "d": "Bifurcation AEO / Boudouaou", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.6172, "lon": 3.5257, "ordre": 74, "t": "Échangeur", "d": "Échangeur de Khemis El Khechna", "ea": "CEE + DREX Centre", "dl": "non disponible"}, {"lat": 36.5675, "lon": 3.5816, "ordre": 75, "t": "Gare en barrière", "d": "Gare en barrière de Khemis El Khechna", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.5267, "lon": 3.6474, "ordre": 76, "t": "Aire de repos", "d": "Aire de repos Bouzegza", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.4875, "lon": 3.7149, "ordre": 77, "t": "Échangeur", "d": "Échangeur de Lakhdaria Ouest", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.4483, "lon": 3.7824, "ordre": 78, "t": "Aire de repos", "d": "Aire de repos Tikjda", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.4091, "lon": 3.8499, "ordre": 79, "t": "Échangeur", "d": "Échangeur de Djebahia", "ea": "CEE", "dl": "District de Djebahia : 47,154 km"}, {"lat": 36.376, "lon": 3.9208, "ordre": 80, "t": "Aire de service", "d": "Aire de service Djebahia", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.3606, "lon": 4.0017, "ordre": 81, "t": "Échangeur", "d": "Échangeur de Bouira Ouest", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.3452, "lon": 4.0826, "ordre": 82, "t": "Échangeur", "d": "Échangeur de Bouira Est", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.3298, "lon": 4.1634, "ordre": 83, "t": "Aire de service", "d": "Aire de service Bechloul", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.3144, "lon": 4.2443, "ordre": 84, "t": "Échangeur", "d": "Échangeur El Adjiba", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.2976, "lon": 4.3245, "ordre": 85, "t": "Échangeur", "d": "Échangeur Ahnif", "ea": "CEE", "dl": "District d'Ahnif : 61,591 km"}, {"lat": 36.2606, "lon": 4.3936, "ordre": 86, "t": "Aire de repos", "d": "Aire de repos Djurdjura", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.2235, "lon": 4.4627, "ordre": 87, "t": "Aire de service", "d": "Aire de service Hammam El Bibane", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1865, "lon": 4.5319, "ordre": 88, "t": "Échangeur", "d": "Échangeur Hammam El Bibane", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1496, "lon": 4.6011, "ordre": 89, "t": "Aire de repos", "d": "Aire de repos Bordj Ghedir", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1214, "lon": 4.6763, "ordre": 90, "t": "Échangeur", "d": "Échangeur El Achir", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.0932, "lon": 4.7514, "ordre": 91, "t": "Échangeur", "d": "Échangeur de B.B.A. Est", "ea": "CEE", "dl": "District de B.B.A. : 57,679 km"}, {"lat": 36.1011, "lon": 4.8322, "ordre": 92, "t": "Aire de service", "d": "Aire de service Lac Ain Zada", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1136, "lon": 4.9136, "ordre": 93, "t": "Aire de repos", "d": "Aire de repos Djelifa", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1262, "lon": 4.9951, "ordre": 94, "t": "Échangeur", "d": "Échangeur Ain Taghrout", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1387, "lon": 5.0765, "ordre": 95, "t": "Aire de repos", "d": "Aire de repos Gliaa", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1512, "lon": 5.1579, "ordre": 96, "t": "Aire de service", "d": "Aire de service Les Babors", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1637, "lon": 5.2394, "ordre": 97, "t": "Échangeur", "d": "Échangeur Ain Arnat", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1763, "lon": 5.3208, "ordre": 98, "t": "Échangeur", "d": "Échangeur Ain Sfiha", "ea": "CEE", "dl": "District d'Ain Sfiha : 60,075 km"}, {"lat": 36.1888, "lon": 5.4022, "ordre": 99, "t": "Aire de repos", "d": "Aire de repos El Fouara", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.182, "lon": 5.4844, "ordre": 100, "t": "Échangeur", "d": "Échangeur Fontaine Romaine", "ea": "CEE", "dl": "District d'Aïn Sfiha : 60,075 km"}, {"lat": 36.1732, "lon": 5.5666, "ordre": 101, "t": "Aire de repos", "d": "Aire de repos El Djemila", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1644, "lon": 5.6488, "ordre": 102, "t": "Échangeur", "d": "Échangeur El Eulma", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1703, "lon": 5.7294, "ordre": 103, "t": "Aire de service", "d": "Aire de service Sitifis", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.1909, "lon": 5.8084, "ordre": 104, "t": "Échangeur", "d": "Échangeur de Chelghoum Laid / Tadjenanet", "ea": "CEE", "dl": "District de Chelghoum Laid/Tadjenanet : 57,551 km"}, {"lat": 36.2115, "lon": 5.8873, "ordre": 105, "t": "Échangeur", "d": "Échangeur de Oued Athmania", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.2321, "lon": 5.9663, "ordre": 106, "t": "Aire de repos", "d": "Aire de repos Beni Haroun", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.2527, "lon": 6.0453, "ordre": 107, "t": "Gare en barrière", "d": "Gare en barrière Ain Smara", "ea": "CEE + DREX Est", "dl": "non disponible"}, {"lat": 36.2733, "lon": 6.1242, "ordre": 108, "t": "Échangeur", "d": "Échangeur d'Ain Smara + Aire de service Cirta", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.2836, "lon": 6.2058, "ordre": 109, "t": "Échangeur", "d": "Échangeur Ali Mendjeli", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.289, "lon": 6.2886, "ordre": 110, "t": "Échangeur", "d": "Échangeur Ain El Bey", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.2944, "lon": 6.3714, "ordre": 111, "t": "Échangeur", "d": "Échangeur RN 03", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.2998, "lon": 6.4542, "ordre": 112, "t": "Échangeur", "d": "Échangeur CW 133", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.3052, "lon": 6.537, "ordre": 113, "t": "Échangeur", "d": "Échangeur Didouche Mourad", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.3137, "lon": 6.6186, "ordre": 114, "t": "Aire de service", "d": "Aire de service Milev", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.3454, "lon": 6.6919, "ordre": 115, "t": "Aire de repos", "d": "Aire de repos des Ponts", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.377, "lon": 6.7652, "ordre": 116, "t": "Gare en barrière", "d": "Gare en barrière de Toumiette", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.4087, "lon": 6.8386, "ordre": 117, "t": "Échangeur", "d": "Échangeur El Harrouch", "ea": "CEE", "dl": "District d'El Harrouch : 48,235 km"}, {"lat": 36.4403, "lon": 6.9119, "ordre": 118, "t": "Aire de service", "d": "Aire de service Cap Boukaroune", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.472, "lon": 6.9852, "ordre": 119, "t": "Échangeur", "d": "Échangeur Ras El Ma", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.499, "lon": 7.0595, "ordre": 120, "t": "Aire de repos", "d": "Aire de repos Stora", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.4903, "lon": 7.1421, "ordre": 121, "t": "Aire de service", "d": "Aire de service Russicada", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.4816, "lon": 7.2246, "ordre": 122, "t": "Échangeur", "d": "Échangeur Ain Cherchar", "ea": "CEE", "dl": "District d'Ain Cherchar : 49,374 km"}, {"lat": 36.4729, "lon": 7.3072, "ordre": 123, "t": "Aire de repos", "d": "Aire de repos Sidi Dris", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.4642, "lon": 7.3898, "ordre": 124, "t": "Aire de repos", "d": "Aire de repos Lala Bouna", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.4761, "lon": 7.4678, "ordre": 125, "t": "Échangeur", "d": "Échangeur Ain El Berda", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.5074, "lon": 7.5414, "ordre": 126, "t": "Échangeur", "d": "Échangeur de Drean", "ea": "CEE", "dl": "District de Drean : 53,127 km"}, {"lat": 36.5388, "lon": 7.6151, "ordre": 127, "t": "Aire de service", "d": "Aire de service Les Aurès", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.5701, "lon": 7.6887, "ordre": 128, "t": "Aire de repos", "d": "Aire de repos Messida", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.6014, "lon": 7.7624, "ordre": 129, "t": "Aire de repos", "d": "Aire de repos Lac des Oiseaux", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.6328, "lon": 7.836, "ordre": 130, "t": "Aire de service", "d": "Aire de service Lac Oubeira", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.6626, "lon": 7.9105, "ordre": 131, "t": "Échangeur", "d": "Échangeur El Tarf", "ea": "CEE", "dl": "District d'El Tarf : 51,773 km"}, {"lat": 36.6821, "lon": 7.9904, "ordre": 132, "t": "Échangeur", "d": "Échangeur Ain El Assel", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.7015, "lon": 8.0703, "ordre": 133, "t": "Gare en barrière", "d": "Gare en barrière Ain El Assel", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.721, "lon": 8.1502, "ordre": 134, "t": "Échangeur", "d": "Échangeur de la RN44", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.7405, "lon": 8.2301, "ordre": 135, "t": "Aire de repos", "d": "Aire de repos Lac Tonga", "ea": "non disponible", "dl": "non disponible"}, {"lat": 36.76, "lon": 8.31, "ordre": 136, "t": "Frontière", "d": "FRONTIÈRE TUNISIENNE", "ea": "non disponible", "dl": "non disponible"}], "villes": [{"name": "Maghnia", "lon": -1.73, "lat": 34.87, "major": false}, {"name": "Tlemcen", "lon": -1.31, "lat": 34.92, "major": true}, {"name": "Ghazaouet", "lon": -1.86, "lat": 35.1, "major": false}, {"name": "Béni Saf", "lon": -1.38, "lat": 35.32, "major": false}, {"name": "Aïn Témouchent", "lon": -1.14, "lat": 35.3, "major": false}, {"name": "Oran", "lon": -0.64, "lat": 35.7, "major": true}, {"name": "Arzew", "lon": -0.32, "lat": 35.86, "major": false}, {"name": "Sig", "lon": -0.19, "lat": 35.53, "major": false}, {"name": "Sidi Bel Abbès", "lon": -0.63, "lat": 35.19, "major": false}, {"name": "Mascara", "lon": 0.14, "lat": 35.4, "major": false}, {"name": "Mostaganem", "lon": 0.09, "lat": 35.94, "major": false}, {"name": "Relizane", "lon": 0.56, "lat": 35.74, "major": false}, {"name": "Chlef", "lon": 1.33, "lat": 36.16, "major": false}, {"name": "Ténès", "lon": 1.3, "lat": 36.52, "major": false}, {"name": "Aïn Defla", "lon": 1.97, "lat": 36.26, "major": false}, {"name": "Khemis Miliana", "lon": 2.22, "lat": 36.26, "major": false}, {"name": "Cherchell", "lon": 2.19, "lat": 36.61, "major": false}, {"name": "Tipaza", "lon": 2.44, "lat": 36.59, "major": false}, {"name": "Zéralda", "lon": 2.84, "lat": 36.7, "major": false}, {"name": "ALGER", "lon": 3.06, "lat": 36.75, "major": true}, {"name": "Birtouta", "lon": 3.0, "lat": 36.63, "major": false}, {"name": "Boudouaou", "lon": 3.41, "lat": 36.72, "major": false}, {"name": "Boumerdès", "lon": 3.48, "lat": 36.76, "major": false}, {"name": "Tizi Ouzou", "lon": 4.05, "lat": 36.71, "major": false}, {"name": "Blida", "lon": 2.83, "lat": 36.48, "major": false}, {"name": "Chiffa", "lon": 2.75, "lat": 36.44, "major": false}, {"name": "Médéa", "lon": 2.75, "lat": 36.26, "major": false}, {"name": "Berrouaghia", "lon": 2.91, "lat": 36.13, "major": false}, {"name": "Ksar Boukhari", "lon": 2.75, "lat": 35.89, "major": false}, {"name": "Boughzoul", "lon": 2.84, "lat": 35.7, "major": false}, {"name": "Lakhdaria", "lon": 3.59, "lat": 36.56, "major": false}, {"name": "Bouira", "lon": 3.9, "lat": 36.38, "major": false}, {"name": "Ahnif", "lon": 4.32, "lat": 36.3, "major": false}, {"name": "Béjaïa", "lon": 5.08, "lat": 36.75, "major": true}, {"name": "Akbou", "lon": 4.53, "lat": 36.46, "major": false}, {"name": "Bordj Bou Arréridj", "lon": 4.76, "lat": 36.09, "major": false}, {"name": "M'Sila", "lon": 4.54, "lat": 35.7, "major": false}, {"name": "Magra", "lon": 4.86, "lat": 35.62, "major": false}, {"name": "Sétif", "lon": 5.41, "lat": 36.19, "major": true}, {"name": "El Eulma", "lon": 5.69, "lat": 36.16, "major": false}, {"name": "Jijel", "lon": 5.77, "lat": 36.82, "major": false}, {"name": "Port Djendjen", "lon": 5.92, "lat": 36.81, "major": false}, {"name": "Constantine", "lon": 6.61, "lat": 36.31, "major": true}, {"name": "Skikda", "lon": 6.91, "lat": 36.87, "major": false}, {"name": "Annaba", "lon": 7.76, "lat": 36.9, "major": true}, {"name": "El Tarf", "lon": 8.31, "lat": 36.76, "major": false}, {"name": "Guelma", "lon": 7.43, "lat": 36.46, "major": false}, {"name": "Batna", "lon": 6.17, "lat": 35.56, "major": true}, {"name": "Khenchela", "lon": 7.14, "lat": 35.43, "major": false}, {"name": "Tébessa", "lon": 8.12, "lat": 35.4, "major": false}, {"name": "Djelfa", "lon": 3.25, "lat": 34.67, "major": false}, {"name": "Tiaret", "lon": 1.32, "lat": 35.37, "major": false}, {"name": "Sougueur", "lon": 1.49, "lat": 35.18, "major": false}, {"name": "Tissemsilt", "lon": 1.81, "lat": 35.61, "major": false}, {"name": "Saïda", "lon": 0.15, "lat": 34.84, "major": false}, {"name": "El Aricha", "lon": -1.07, "lat": 34.22, "major": false}, {"name": "Aïn El Hadjel", "lon": 3.88, "lat": 35.67, "major": false}, {"name": "El Affroun", "lon": 2.62, "lat": 36.47, "major": false}, {"name": "Bir Ghbalou", "lon": 3.72, "lat": 36.29, "major": false}, {"name": "Oued Tlélat", "lon": -0.45, "lat": 35.55, "major": false}, {"name": "Dréan", "lon": 7.75, "lat": 36.68, "major": false}], "stats": {"projets": 19, "lineaire": 3508, "service": 4}};
+
+/* ===== Styles par statut (légende carte papier ADA 2022) ===== */
+const STATUTS = {
+  "Mise en service":    {c:"#2E9E63", dash:null,   lib:"Mise en service"},
+  "En service partiel": {c:"#F37021", dash:null,   lib:"En service partiel"},
+  "En travaux":         {c:"#F99D49", dash:"8 6",  lib:"En travaux"},
+  "Etude achevée":      {c:"#DC82B5", dash:"2 7",  lib:"Étude achevée"},
+  "non disponible":     {c:"#97ADDA", dash:"8 6",  lib:"Liaison"}
+};
+/* ===== Épaisseur par type d'axe ===== */
+const EPAISSEURS = {
+  "Autoroute":6, "Rocade":5,
+  "Pénétrante (port)":4, "Pénétrante (ville)":4, "Liaison":4, "non disponible":4
+};
+/* ===== Types d'équipements AEO (feuille 10) ===== */
+const EQTYPES = {
+  "Échangeur":       {c:"#1978bd", s:"É"},
+  "Aire de service": {c:"#2E9E63", s:"S"},
+  "Aire de repos":   {c:"#7bb043", s:"R"},
+  "Gare en barrière":{c:"#8e44ad", s:"G"},
+  "Bifurcation":     {c:"#e67e22", s:"B"},
+  "Frontière":       {c:"#c0392b", s:"F"}
+};
+/* ===== Regroupement des champs de la fiche en 5 sections ===== */
+const SECTIONS = [
+  ["Identification", [["code","Code"],["nom_projet","Nom du projet"],["nom_complet","Nom complet"],
+    ["type","Type"],["statut","Statut"],["longueur_km","Longueur (km)"]]],
+  ["Itinéraire", [["ville_debut","Début"],["ville_fin","Fin"],
+    ["villes_localites_traversees","Villes traversées"],["wilayas_traversees","Wilayas"],["nb_wilayas","Nb wilayas"]]],
+  ["Ouvrages & équipements", [["nb_echangeurs","Échangeurs"],["nb_viaducs","Viaducs"],
+    ["nb_ouvrages_art","Ouvrages d'art"],["nb_tunnels","Tunnels"],["nb_gares_peage","Gares de péage"],
+    ["aires_service","Aires de service"],["aires_repos","Aires de repos"]]],
+  ["Réalisation", [["code_officiel_cellule","Numérotation officielle"]]],
+  ["Références & description", [["description","Description"],["notes","Notes"]]]
+];
+
+/* ============================================================
+   ===== Carte Leaflet =====
+   ============================================================ */
+const map = L.map("map", {zoomControl:false}).setView([35.4, 2.5], 6);
+L.control.zoom({position:"bottomleft"}).addTo(map);
+L.control.scale({imperial:false, position:"bottomleft"}).addTo(map);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom:18, attribution:"© Contributeurs OpenStreetMap — Données : ADA"
+}).addTo(map);
+
+/* Chargement conditionnel du littoral : vide dans la v8 */
+const LITTORAL = {type:"FeatureCollection", features:[]};
+if (LITTORAL.features.length){
+  L.geoJSON(LITTORAL, {style:{color:"#9db8cc", weight:1.5, fill:false}}).addTo(map);
+}
+
+/* ============================================================
+   ===== Couches : tracés (halo + trait) =====
+   ============================================================ */
+const grpHalos  = L.layerGroup().addTo(map);
+const grpTraits = L.layerGroup().addTo(map);
+const grpVilles = L.layerGroup();
+const grpEquip  = L.layerGroup();
+
+let selection = null;                       // code du tracé sélectionné
+const objets = [];                          // {route, halo, trait, visible}
+
+DATA.routes.forEach(function(r){
+  const st = STATUTS[r.statut] || STATUTS["non disponible"];
+  const w  = EPAISSEURS[r.type] || 4;
+  const halo = L.polyline(r.latlngs, {color:"#ffffff", weight:w+4, opacity:.75});
+  const trait = L.polyline(r.latlngs, {color:st.c, weight:w, opacity:1,
+    dashArray:st.dash, lineCap:"round", lineJoin:"round"});
+  trait.bindTooltip(r.code + " — " + libelle(r), {sticky:true, direction:"top"});
+  trait.on("mouseover", function(){ if(selection!==r.code) trait.setStyle({weight:w+2}); });
+  trait.on("mouseout",  function(){ if(selection!==r.code) trait.setStyle({weight:w}); });
+  trait.on("click", function(){ ouvrirFiche(r, true); });
+  objets.push({route:r, halo:halo, trait:trait, poids:w, visible:true});
+});
+
+function libelle(r){
+  if (r.nom_projet !== "non disponible") return r.nom_projet;
+  const e = r.etapes;
+  return e.length ? e[0] + " → " + e[e.length-1] : r.code;
+}
+
+/* ============================================================
+   ===== Marqueurs de villes (visibles à partir du zoom 7) =====
+   ============================================================ */
+DATA.villes.forEach(function(v){
+  const rayon = v.major ? 5.5 : 3.5;
+  const m = L.circleMarker([v.lat, v.lon], {
+    radius:rayon, color:"#1978bd", weight:2, fillColor:"#ffffff", fillOpacity:1
+  });
+  const nom = v.major ? v.name.toUpperCase() : v.name;
+  m.bindTooltip('<span class="villeLbl' + (v.major?' majeure':'') + '">' + nom + "</span>", {
+    permanent:true, direction:"right", className:"villeTip", opacity:1, offset:[4,0], interactive:false
+  });
+  m.options._major = v.major;
+  grpVilles.addLayer(m);
+});
+/* Style transparent pour le conteneur d'étiquette (le texte porte le halo) */
+const css = document.createElement("style");
+css.textContent = ".villeTip{background:transparent;border:none;box-shadow:none;padding:0}.villeTip::before{display:none}";
+document.head.appendChild(css);
+
+/* ============================================================
+   ===== Marqueurs des 136 équipements AEO (zoom ≥ 8) =====
+   ============================================================ */
+const marqueursEquip = [];
+DATA.equip.forEach(function(e){
+  const t = EQTYPES[e.t] || {c:"#5b6b7c", s:"·"};
+  const ic = L.divIcon({className:"", html:'<div class="eqIcone" style="background:' + t.c + '">' + t.s + "</div>",
+    iconSize:[15,15], iconAnchor:[7,7]});
+  const m = L.marker([e.lat, e.lon], {icon:ic});
+  m.bindTooltip(e.d, {direction:"top", offset:[0,-6]});
+  m.on("click", function(){ ouvrirFicheEquip(e); });
+  m.options._type = e.t;
+  marqueursEquip.push(m);
+});
+
+/* ============================================================
+   ===== État des filtres =====
+   ============================================================ */
+const etat = {
+  statuts: new Set(Object.keys(STATUTS)),           // clés de statut actives
+  types:   new Set(),                               // rempli plus bas
+  equips:  new Set(Object.keys(EQTYPES)),           // types d'équipements actifs
+  texte:   ""
+};
+const TYPES = [];
+DATA.routes.forEach(function(r){ if (TYPES.indexOf(r.type)<0) TYPES.push(r.type); });
+TYPES.forEach(function(t){ etat.types.add(t); });
+
+/* ===== Puces de filtre : statuts ===== */
+const boiteStatut = document.getElementById("chipsStatut");
+Object.keys(STATUTS).forEach(function(k){
+  const st = STATUTS[k];
+  const c = document.createElement("button");
+  c.className = "chip actif"; c.style.setProperty("--pc", st.c);
+  c.innerHTML = '<span class="pt"></span>' + st.lib;
+  c.onclick = function(){
+    if (etat.statuts.has(k)) { etat.statuts.delete(k); c.classList.remove("actif"); }
+    else { etat.statuts.add(k); c.classList.add("actif"); }
+    appliquer();
+  };
+  boiteStatut.appendChild(c);
+});
+/* ===== Puces de filtre : types d'axe ===== */
+const boiteType = document.getElementById("chipsType");
+TYPES.forEach(function(t){
+  const c = document.createElement("button");
+  c.className = "chip type actif";
+  c.textContent = (t==="non disponible") ? "Non renseigné" : t;
+  c.onclick = function(){
+    if (etat.types.has(t)) { etat.types.delete(t); c.classList.remove("actif"); }
+    else { etat.types.add(t); c.classList.add("actif"); }
+    appliquer();
+  };
+  boiteType.appendChild(c);
+});
+/* ===== Puces de filtre : équipements AEO ===== */
+const boiteEquip = document.getElementById("chipsEquip");
+Object.keys(EQTYPES).forEach(function(t){
+  const c = document.createElement("button");
+  c.className = "chip actif"; c.style.setProperty("--pc", EQTYPES[t].c);
+  c.innerHTML = '<span class="pt"></span>' + t;
+  c.onclick = function(){
+    if (etat.equips.has(t)) { etat.equips.delete(t); c.classList.remove("actif"); }
+    else { etat.equips.add(t); c.classList.add("actif"); }
+    appliquer();
+  };
+  boiteEquip.appendChild(c);
+});
+
+/* ===== Recherche (axe, ville-étape, wilaya) ===== */
+document.getElementById("recherche").addEventListener("input", function(ev){
+  etat.texte = ev.target.value.trim().toLowerCase();
+  appliquer();
+});
+
+function normalise(s){ return String(s).toLowerCase(); }
+function correspond(r){
+  if (!etat.statuts.has(r.statut in STATUTS ? r.statut : "non disponible")) return false;
+  if (!etat.types.has(r.type)) return false;
+  if (!etat.texte) return true;
+  const meule = [r.code, r.nom_projet, r.nom_complet, r.ville_debut, r.ville_fin,
+    r.villes_localites_traversees, r.wilayas_traversees, r.etapes.join(" ")].map(normalise).join(" | ");
+  return meule.indexOf(etat.texte) >= 0;
+}
+
+/* ============================================================
+   ===== Application des filtres + compteurs vivants =====
+   (esprit de la feuille 7 « Statistiques » du classeur)
+   ============================================================ */
+function appliquer(){
+  let nbPid = new Set(), km = 0;
+  objets.forEach(function(o){
+    const ok = correspond(o.route);
+    if (ok && !o.visible){ grpHalos.addLayer(o.halo); grpTraits.addLayer(o.trait); }
+    if (!ok && o.visible){ grpHalos.removeLayer(o.halo); grpTraits.removeLayer(o.trait); }
+    o.visible = ok;
+    if (ok && !nbPid.has(o.route.pid)){
+      nbPid.add(o.route.pid);
+      if (typeof o.route.longueur_km === "number") km += o.route.longueur_km;
+    }
+  });
+  const nbRoutes = objets.filter(function(o){return o.visible;}).length;
+
+  /* équipements AEO : visibles si leur type est actif ET si A2 ou A3 est visible */
+  const aeoVisible = objets.some(function(o){ return o.visible && (o.route.code==="A2"||o.route.code==="A3"); });
+  let nbEq = 0;
+  marqueursEquip.forEach(function(m){
+    const ok = aeoVisible && etat.equips.has(m.options._type);
+    if (ok && !grpEquip.hasLayer(m)) grpEquip.addLayer(m);
+    if (!ok && grpEquip.hasLayer(m)) grpEquip.removeLayer(m);
+    if (ok) nbEq++;
+  });
+
+  document.getElementById("cRoutes").textContent = nbRoutes;
+  document.getElementById("cKm").textContent = km.toLocaleString("fr-FR");
+  document.getElementById("cEquip").textContent = nbEq;
+  construireListe();
+}
+
+/* ============================================================
+   ===== Liste des axes =====
+   ============================================================ */
+const boiteListe = document.getElementById("liste");
+function construireListe(){
+  boiteListe.innerHTML = "";
+  let n = 0;
+  objets.forEach(function(o){
+    if (!o.visible) return;
+    n++;
+    const r = o.route, st = STATUTS[r.statut] || STATUTS["non disponible"];
+    const d = document.createElement("div");
+    d.className = "axe" + (selection===r.code ? " sel" : "");
+    d.style.setProperty("--sc", st.c);
+    const sw = st.dash ? (st.dash==="2 7" ? "points" : "tirets") : "";
+    d.innerHTML = '<span class="swatch ' + sw + '"></span>' +
+      '<span class="inf"><b>' + r.code + " · " + libelle(r) + "</b>" +
+      "<span>" + (r.type==="non disponible"?"Non renseigné":r.type) + " — " + st.lib + "</span></span>" +
+      '<span class="km">' + (typeof r.longueur_km==="number" ? r.longueur_km + " km" : "n.d.") + "</span>";
+    d.onclick = function(){ ouvrirFiche(r, true); };
+    boiteListe.appendChild(d);
+  });
+  document.getElementById("vide").style.display = n ? "none" : "block";
+}
+
+/* ============================================================
+   ===== Fiche technique d'un axe =====
+   ============================================================ */
+const fiche = document.getElementById("fiche");
+function nd(v){ return v === "non disponible" || v === undefined || v === null || v === ""; }
+
+function ouvrirFiche(r, zoomer){
+  /* réinitialiser la mise en évidence précédente */
+  objets.forEach(function(o){ o.trait.setStyle({weight:o.poids}); });
+  selection = r.code;
+  const o = objets.find(function(x){ return x.route.code === r.code; });
+  if (o) o.trait.setStyle({weight:o.poids+3});
+  if (zoomer && o) map.fitBounds(o.trait.getBounds(), {paddingTopLeft:[340,80], paddingBottomRight:[400,40], maxZoom:10});
+
+  const st = STATUTS[r.statut] || STATUTS["non disponible"];
+  document.getElementById("ficheTete").style.background =
+    "linear-gradient(135deg," + st.c + "," + assombrir(st.c) + ")";
+  document.getElementById("ficheBadges").innerHTML =
+    '<span class="badge">' + (r.type==="non disponible"?"Non renseigné":r.type) + "</span>" +
+    '<span class="badge">' + st.lib + "</span>";
+  document.getElementById("ficheTitre").textContent = libelle(r);
+  document.getElementById("ficheCode").textContent = r.code +
+    (r.nom_complet!=="non disponible" ? " — " + r.nom_complet : "");
+
+  /* 3 indicateurs clés */
+  document.getElementById("kpis").innerHTML =
+    kpi(r.longueur_km, "km") + kpi(r.nb_echangeurs, "échangeurs") + kpi(r.nb_gares_peage, "gares de péage");
+
+  /* corps : villes-étapes + 5 sections d'attributs */
+  let h = "";
+  if (r.etapes.length){
+    h += '<div class="pastilles">' + r.etapes.map(function(e){ return '<span class="pastille">' + e + "</span>"; }).join("") + "</div>";
+  }
+  SECTIONS.forEach(function(sec){
+    h += '<div class="section"><h3>' + sec[0] + "</h3>";
+    sec[1].forEach(function(ch){
+      const v = r[ch[0]];
+      h += '<dl class="champ"><dt>' + ch[1] + '</dt><dd class="' + (nd(v)?"nd":"") + '">' +
+        (nd(v) ? "non disponible" : echap(v)) + "</dd></dl>";
+    });
+    h += "</div>";
+  });
+  document.getElementById("ficheCorps").innerHTML = h;
+  fiche.classList.add("ouverte");
+  construireListe();
+}
+
+/* ===== Fiche d'un équipement AEO ===== */
+function ouvrirFicheEquip(e){
+  const t = EQTYPES[e.t] || {c:"#5b6b7c"};
+  document.getElementById("ficheTete").style.background =
+    "linear-gradient(135deg," + t.c + "," + assombrir(t.c) + ")";
+  document.getElementById("ficheBadges").innerHTML =
+    '<span class="badge">Équipement AEO</span><span class="badge">' + e.t + "</span>";
+  document.getElementById("ficheTitre").textContent = e.d;
+  document.getElementById("ficheCode").textContent = "Autoroute Est-Ouest (A2 / A3) — ordre ouest→est n° " + e.ordre;
+  document.getElementById("kpis").innerHTML = "";
+  let h = '<div class="section"><h3>Détails</h3>';
+  h += ligne("Type", e.t);
+  h += ligne("Équipements associés", e.ea);
+  h += ligne("District (linéaire)", e.dl);
+  h += "</div>";
+  h += '<div class="avert">⚠️ Position <b>interpolée par ordre relatif</b> le long du tracé A2/A3 — ce n\u2019est pas une position GPS ni un PK exact (source : feuille 10 du classeur ADA v8).</div>';
+  document.getElementById("ficheCorps").innerHTML = h;
+  fiche.classList.add("ouverte");
+}
+function ligne(lbl, v){
+  return '<dl class="champ"><dt>' + lbl + '</dt><dd class="' + (nd(v)?"nd":"") + '">' +
+    (nd(v) ? "non disponible" : echap(v)) + "</dd></dl>";
+}
+function kpi(v, lbl){
+  return '<div class="kpi"><b>' + (nd(v) ? "n.d." : echap(v)) + "</b><span>" + lbl + "</span></div>";
+}
+function echap(s){
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+function assombrir(hex){
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.max(0,(n>>16)-46), g = Math.max(0,((n>>8)&255)-46), b = Math.max(0,(n&255)-46);
+  return "rgb(" + r + "," + g + "," + b + ")";
+}
+document.getElementById("btnFermer").onclick = function(){
+  fiche.classList.remove("ouverte");
+  objets.forEach(function(o){ o.trait.setStyle({weight:o.poids}); });
+  selection = null;
+  construireListe();
+};
+document.getElementById("btnImprimer").onclick = function(){ window.print(); };
+
+/* ============================================================
+   ===== Affichage selon le zoom (villes ≥7, équipements ≥8) =====
+   ============================================================ */
+function majZoom(){
+  const z = map.getZoom();
+  if (z >= 7){ if (!map.hasLayer(grpVilles)) map.addLayer(grpVilles); }
+  else { if (map.hasLayer(grpVilles)) map.removeLayer(grpVilles); }
+  /* villes majeures seules entre zoom 6 et 7 : simplification — majeures toujours visibles */
+  grpVilles.eachLayer(function(m){
+    const t = m.getTooltip();
+    if (t && t._container) t._container.style.display = (z>=7 || m.options._major) ? "" : "none";
+    if (m._path) m._path.style.display = (z>=7 || m.options._major) ? "" : "none";
+  });
+  if (z >= 8){ if (!map.hasLayer(grpEquip)) map.addLayer(grpEquip); }
+  else { if (map.hasLayer(grpEquip)) map.removeLayer(grpEquip); }
+}
+map.on("zoomend", majZoom);
+map.addLayer(grpVilles);   /* les majeures restent visibles dès le départ */
+
+/* ============================================================
+   ===== Légende =====
+   ============================================================ */
+const legS = document.getElementById("legStatuts");
+Object.keys(STATUTS).forEach(function(k){
+  const st = STATUTS[k];
+  let fond = st.c;
+  if (st.dash === "8 6")  fond = "repeating-linear-gradient(90deg," + st.c + " 0 8px,transparent 8px 14px)";
+  if (st.dash === "2 7")  fond = "repeating-linear-gradient(90deg," + st.c + " 0 2px,transparent 2px 9px)";
+  legS.innerHTML += '<div class="legLigne"><span class="legTrait" style="background:' + fond + '"></span>' + st.lib + "</div>";
+});
+const legE = document.getElementById("legEquip");
+Object.keys(EQTYPES).forEach(function(k){
+  legE.innerHTML += '<div class="legLigne"><span class="legPoint" style="background:' + EQTYPES[k].c + '"></span>' + k + "</div>";
+});
+
+/* ============================================================
+   ===== En-tête : 3 statistiques dynamiques =====
+   A2 + A3 = un seul projet (même pid « AEO »)
+   ============================================================ */
+(function(){
+  const pids = {}, enService = new Set();
+  DATA.routes.forEach(function(r){
+    if (r.statut !== "non disponible" && !(r.pid in pids)) pids[r.pid] = r.longueur_km;
+    if (r.statut === "Mise en service") enService.add(r.pid);
+  });
+  let km = 0; Object.keys(pids).forEach(function(k){ if (typeof pids[k]==="number") km += pids[k]; });
+  document.getElementById("stProjets").textContent = Object.keys(pids).length;
+  document.getElementById("stKm").textContent = km.toLocaleString("fr-FR");
+  document.getElementById("stService").textContent = enService.size;
+})();
+
+/* ===== Menu mobile ===== */
+document.getElementById("btnMenu").onclick = function(){
+  document.getElementById("panneau").classList.toggle("ouvert");
+};
+
+/* ===== Démarrage ===== */
+appliquer();
+map.fitBounds(grpTraits.getBounds ? L.featureGroup(objets.map(function(o){return o.trait;})).getBounds() : map.getBounds(),
+  {paddingTopLeft:[340,80], paddingBottomRight:[60,40]});
+majZoom();
+
+})();
+</script>
+</body>
+</html>
